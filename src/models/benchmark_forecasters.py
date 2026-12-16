@@ -1,44 +1,25 @@
-"""
-Benchmark forecasters for the 2nd-article comparison (Stage-1 traffic forecasting)
-===========================================================================
+"""Stage-1 forecasters of the benchmark (Table 1: BL-F1 to BL-F5, and the GNN-LSTM)
 
-This module holds the Layer-1 *forecasting* benchmarks defined in
-`benchmark_models_for_2nd_article.md`. Each one is a drop-in replacement for
-`SpatioTemporalGNN_LSTM_V5` (the Phase-2 forecaster): same constructor kwargs,
-same call signature
+Each class has the call signature
 
     model(x, pk_ids, static_features, sen_directions) -> (batch, output_size)
 
-and the same training scaffold (per-target weighted SmoothL1, RMSE-tracked
-validation, AdamW + ReduceLROnPlateau). Because the signature and the saved
-`state_dict` format are identical, the existing
-`load_pretrained_gnn_model` (made architecture-aware) reconstructs any of them
-from the GNN-experiment-dir metadata, and the frozen Phase-3 cascade + the
-rolling simulation consume their forecasts unchanged.
-
-Paradigm note
--------------
-The GeoLSTM harness treats each (location, time) window as one sample and builds
-the corridor graph *within each minibatch* from co-occurring adjacent PKs
-(`build_highway_graph`). The spatio-temporal benchmarks below are therefore
-adapted to that paradigm — temporal modelling runs inside each sample's
-sequence, spatial mixing runs across the batch graph — and every model emits a
-single-step prediction per sample, consistent with the Phase-2 autoregressive
-rollout protocol (the doc explicitly asks for this single-step-decoder
-adaptation).
+and the training scaffold of SpatioTemporalGNN_LSTM_V5 (per-target weighted SmoothL1, AdamW + ReduceLROnPlateau).
+src/pipeline/stage1_networks.py uses them with the sizes of Table D.2; there a sample is one whole carriageway
+snapshot, so the corridor graph is the chain of kilometre posts at one instant, and the output layer has the 16
+Stage-1 heads.
 
 Models
 ------
-    BL-F1  GeoLSTMForecaster        — stacked LSTM + static geometry, no graph.
-    BL-F2  DCRNNForecaster          — GRU + bidirectional diffusion convolution.
-    BL-F3  STGCNForecaster          — gated temporal conv (GLU) + Cheb graph conv.
-    BL-F4  GraphWaveNetForecaster   — dilated causal TCN + learned adaptive graph.
-    BL-F5  ASTGCNForecaster         — spatial + temporal attention + Cheb conv.
-
-(BL-F0 Historical Average is non-parametric and handled outside this module.)
+    BL-F1  GeoLSTMForecaster        stacked LSTM + static geometry, no graph
+    BL-F2  DCRNNForecaster          GRU + bidirectional diffusion convolution
+    BL-F3  STGCNForecaster          gated temporal conv (GLU) + Chebyshev graph conv
+    BL-F4  GraphWaveNetForecaster   dilated causal TCN + learned adaptive graph
+    BL-F5  ASTGCNForecaster         spatial + temporal attention + Chebyshev conv
+    SpatioTemporalGNN_LSTM_V5       GNN-LSTM (spatiotemporal_gnn_lstm_v5.py)
+(BL-F0 Historical Average is computed in src/pipeline/stage1.py; the proposed GNN-GRU is in src/pipeline/stage1_search.py.)
 
 Author: Gerard Franco
-Date:   June 2026
 Affiliation: Universitat Politecnica de Catalunya
 """
 
@@ -58,9 +39,7 @@ import pytorch_lightning as pl
 from torch_geometric.nn import ChebConv, GCNConv
 from torch_geometric.utils import degree
 
-# The proposed method (winner) — registered here so the benchmark roster
-# (proposed + BL-F0..F6) lives in one place and the arch-aware loader can build
-# it uniformly. This is the existing Phase-2 forecaster, unchanged.
+# The GNN-LSTM forecaster, registered here so every forecaster class lives in one place.
 from src.models.spatiotemporal_gnn_lstm_v5 import SpatioTemporalGNN_LSTM_V5
 
 
@@ -69,11 +48,11 @@ from src.models.spatiotemporal_gnn_lstm_v5 import SpatioTemporalGNN_LSTM_V5
 # =============================================================================
 
 class BaseBenchmarkForecaster(pl.LightningModule):
-    """Common scaffold for every Layer-1 benchmark forecaster.
+    """Common scaffold for every Stage-1 benchmark forecaster.
 
     Subclasses only implement `forward`. The constructor accepts the *exact*
-    kwarg set that `load_pretrained_gnn_model` passes to the V5 model, so the
-    arch-aware loader can build any subclass from the same metadata. Kwargs a
+    kwarg set of SpatioTemporalGNN_LSTM_V5, so one loader can build any
+    subclass from the same metadata. Kwargs a
     given architecture does not use (e.g. `graph_hidden_dim` for GeoLSTM) are
     accepted and ignored.
     """
@@ -144,7 +123,7 @@ class BaseBenchmarkForecaster(pl.LightningModule):
             edge_index = torch.stack([idx, idx])
         return edge_index
 
-    # -- training scaffold (identical objective to V5/V14) --------------------
+    # -- training scaffold (same objective as SpatioTemporalGNN_LSTM_V5) -------
     def _compute_weighted_loss(self, outputs, labels):
         per_element = self.criterion(outputs, labels)
         return (per_element * self.target_weights.unsqueeze(0)).mean()
@@ -703,7 +682,7 @@ class HistoricalAverageForecaster:
 # =============================================================================
 
 FORECASTER_REGISTRY = {
-    # Proposed method (V17 trainer) — GNN-LSTM with graph message passing.
+    # BL-F7 GNN-LSTM: graph message passing between posts + LSTM.
     # GeoLSTM below is the same model minus the graph (the graph-ablation pair).
     "gnn_lstm": SpatioTemporalGNN_LSTM_V5,
     "gnn_lstm_v5": SpatioTemporalGNN_LSTM_V5,

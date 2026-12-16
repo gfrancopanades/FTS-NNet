@@ -1,27 +1,21 @@
-"""
-End-to-end crash-predictor benchmarks for the 2nd-article comparison (Layer 3)
-==============================================================================
+"""End-to-end crash predictors of the benchmark (Table 2(c)-(d): BL-E0, BL-E1, BL-E3 to BL-E6, BL-E12, BL-E13)
 
-These replace the ENTIRE proposed pipeline (Phases 1-3) with a single model trained
-end-to-end on crash labels directly from sequences of reconstructed corridor
-state — bypassing the forecasting -> classification decomposition.
+Each replaces the two-stage system with a single network trained on the crash label directly from a window of
+corridor inputs, without the forecasting -> classification decomposition.
 
-    BL-E0  TransformerCrashPredictor  — transformer encoder over the state
-            window -> crash probability (Abdel-Aty et al., 2024).
-    BL-E1  MSGNNCrashPredictor        — multi-structured GNN: spatial-adjacency
-            graph + data-driven similarity graph, fused -> crash probability
-            (Tran et al., 2023, simplified to two structures for the AP-7).
+    TransformerCrashPredictor  transformer encoder over the input window (Abdel-Aty et al., 2024)
+    LSTMCrashPredictor         LSTM over the input window
+    MSGNNCrashPredictor        multi-structured GNN: spatial-adjacency graph + data-driven similarity graph
+                               (Tran et al., 2023, two structures for the AP-7)
 
-(BL-E2 GeoLSTM + Phase-3 cascade is just the existing cascade run on the v62
-GeoLSTM GNN dir — no model class needed.)
-
-Both are LightningModules with a uniform interface:
+Interface:
     model(x, pk_ids, static_features, sen_directions) -> logits (batch,)
-trained with class-weighted BCE and early-stopped on validation AUCPR. The
-state window `x` is the raw (Phase-1) corridor state, NOT GNN forecasts.
+src/pipeline/end2end.py builds them with build_end2end() and trains them with its own loop: the focal loss of the
+proposed classifier, the five crash-rate features as inputs and early stopping on validation AUPRC. The inputs of each
+arm (covariates, the traffic history observed at least 72 h earlier, the GNN-GRU forecast, or observed traffic for
+the real-time references) are listed in that script.
 
 Author: Gerard Franco
-Date:   June 2026
 """
 
 from __future__ import annotations

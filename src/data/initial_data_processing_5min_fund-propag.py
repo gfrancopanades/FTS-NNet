@@ -52,7 +52,7 @@ print("=" * 70)
 # ------------------------------------------------------------------------------
 
 # Dataset inclusion flags
-LOAD_FORECAST_WEATHER = False      # Forecast weather data (1d and 3d forecasts)
+LOAD_FORECAST_WEATHER = True       # Forecast weather data (1d and 3d forecasts)
 LOAD_VELOCITY_DATA = True         # 5-minute velocity/speed data (REQUIRED for intensity propagation)
 LOAD_INTENSITY_DATA = True        # 5-minute traffic intensity data (REQUIRED for fundamental diagram)
 LOAD_ACCIDENTS_DATA = True        # Accidents and retentions data
@@ -88,8 +88,8 @@ datasets_loaded = {
 # Step 1: Construct a full 5-minute spatiotemporal grid for the AP-7 corridor
 # ------------------------------------------------------------------------------
 
-start_date = '2023-01-01'
-end_date = '2025-10-01'  # New data from April to October 2025
+start_date = '2024-04-04'   # the study period (output: ..._from_20240404_to_20251001.csv)
+end_date = '2025-10-01'
 start_date_dt = pd.to_datetime(start_date)
 end_date_dt = pd.to_datetime(end_date)
 via_values = ['AP-7']

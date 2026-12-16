@@ -1,37 +1,24 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""Four gradient-boosted variants designed for THIS problem.
+"""Four gradient-boosted variants of the one-stage GBDT (BL-C6), each changing one assumption.
 
-The tree arms in Table 2 are stock XGBoost on a binary target with a single
-`scale_pos_weight`. Four assumptions in that setup are wrong here in specific,
-separable ways, and each model below repairs exactly one:
+BL-C6 is XGBoost on a binary target with a single `scale_pos_weight`. Each model below relaxes one assumption of that
+setup:
 
-  BL-T1  GBDT-Prox   `scale_pos_weight` compresses every positive into one
-                     number, but the +/-15 min labelling makes a crash a RUN of
-                     intervals whose centre is far more certainly a crash than
-                     its edges. XGBoost takes per-row `sample_weight`, so the
-                     insight that won BL-C14 applies directly.
+  BL-T1  GBDT-Prox   the +/-15 min labelling makes a crash a RUN of intervals whose centre is more certainly a crash
+                     than its edges: per-row `sample_weight` decays from the centre (as BL-C14 for the MLP).
 
-  BL-T2  GBDT-Resid  a split on `mean_speed < 85` means something different at
-                     km 141 in rush hour than at km 200 at midnight. The leading
-                     traffic channels are replaced by residuals against
-                     per-(pk, hour-of-week) baselines fitted strictly before the
-                     train/test cutoff.
+  BL-T2  GBDT-Resid  a split on `mean_speed < 85` means something different at one kilometre in rush hour than at
+                     another at midnight: the leading traffic channels are replaced by residuals against
+                     per-(pk, hour-of-week) baselines fitted on the training rows only.
 
-  BL-T3  GBDT-Mono   with 6,092 positives, asserting known physics beats
-                     spending capacity rediscovering it. Section 6 found every
-                     leading feature has a positive signed SHAP value; those
-                     directions become monotone constraints.
+  BL-T3  GBDT-Mono   with few positives, asserting known directions beats spending capacity rediscovering them:
+                     established freeway-safety directions become monotone constraints.
 
-  BL-T4  GBDT-Block  `subsample` draws rows independently, splitting crash runs
-                     across the in-bag boundary and letting the model memorise
-                     within-run correlation. Sampling whole (pk, day) blocks
-                     matches the day-block bootstrap already used for the
-                     confidence intervals, so training and inference share one
-                     assumption about what is independent.
+  BL-T4  GBDT-Block  `subsample` draws rows independently, splitting crash runs across the in-bag boundary: whole
+                     (pk, day) blocks are sampled instead, the unit of independence of the day-block bootstrap.
 
-All four inherit the searched XGBoost hyperparameters, so a difference is
-attributable to the stated change rather than to tuning.
+All four inherit the searched XGBoost hyperparameters, so a difference is attributable to the stated change.
 """
 from __future__ import annotations
 
@@ -128,12 +115,11 @@ class GBDTLocalResidual(_BaseBenchmarkClassifier):
     A tree partitions on absolute values, so `mean_speed < 85` conflates a
     congested rush hour at one post with free flow at another. The engineered
     features do include z-scores, but the tree must spend depth discovering
-    which of the 52 columns encode locality. Here the baseline is subtracted
+    which of the columns encode locality. Here the baseline is subtracted
     directly, so every split is already a statement about departure.
 
     The baselines are fitted on the TRAINING rows only and stored, then applied
-    unchanged at scoring time -- the same discipline the engineered-feature
-    baselines follow in Section 3.5.2b, and for the same reason.
+    unchanged at scoring time, like every engineered-feature baseline.
     """
 
     token = "gbdt_resid"
@@ -185,14 +171,12 @@ class GBDTLocalResidual(_BaseBenchmarkClassifier):
 
 
 # =============================================================================
-# BL-T3 — GBDT-Mono: assert the directions Section 6 established
+# BL-T3 — GBDT-Mono: assert established directions
 # =============================================================================
 
-# name pattern -> required direction. Every leading feature in Table 7 carries a
-# POSITIVE signed SHAP value on crash intervals, and each direction below is
-# also an established freeway-safety finding, not merely an observed
-# correlation: dispersion and abrupt change raise risk; being unusually slow
-# for the place and hour raises risk.
+# name pattern -> required direction. Each direction below is an established
+# freeway-safety finding: dispersion and abrupt change raise risk; being
+# unusually slow for the place and hour raises risk.
 _MONOTONE = [
     (r"speed_std",              +1),   # speed variability
     (r"vol_std",                +1),   # volume variability
@@ -205,7 +189,7 @@ _MONOTONE = [
 
 class GBDTMonotone(_BaseBenchmarkClassifier):
     """Constrain the response to be monotone in features whose direction is
-    known, rather than spending 6,092 positives on rediscovering it.
+    known, rather than spending scarce positives on rediscovering it.
 
     Two payoffs. Statistically, shrinking the hypothesis space is usually worth
     more than searching it when positives are this scarce. Operationally, a
@@ -257,8 +241,8 @@ class GBDTDayBlock(_BaseBenchmarkClassifier):
     at deployment, where whole days are unseen.
 
     Sampling whole (pk, day) blocks is the same unit of independence the
-    day-block bootstrap of Section 3.5.4 already assumes when it computes the
-    confidence intervals. Training and inference then share one assumption
+    day-block bootstrap already assumes when it computes the confidence
+    intervals. Training and inference then share one assumption
     rather than contradicting each other.
 
     Implemented as an explicit ensemble over block-bootstrap resamples, because

@@ -1,24 +1,10 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""Bayesian search spaces for every Layer-2 crash classifier.
+"""Bayesian search spaces for every Stage-2 crash classifier (Table D.3b).
 
-Until now the Layer-2 arms were compared on library defaults: the tree family
-used a single hardcoded dict (`max_depth=6, lr=0.05, n_estimators=400`), every
-neural arm shared one hand-picked recipe, and only logistic regression received
-any search at all -- a 5-value C grid. Section 3.5.3 nonetheless described the
-benchmark as running under an "identical tuning budget", which is true only in
-the sense that eleven of twelve budgets were zero.
-
-That asymmetry matters in a specific direction. XGBoost's defaults are sensible
-for a balanced problem and were never chosen for a 1:532 one, whereas focal loss
-is designed for exactly this regime -- so part of the neural-vs-tree gap could
-be a gap in how well each family's defaults happen to suit the task rather than
-in the family itself.
-
-These spaces let every arm receive the SAME number of Optuna trials against the
-SAME objective (validation AUPRC on the chronological tail of the training
-window). The test month is never touched: selection happens strictly inside
-training data, so the frozen selection-then-validation contract is preserved.
+Every arm receives the SAME number of Optuna trials against the SAME objective (validation AUPRC on the chronological
+tail of the training window), so no family is compared on library defaults that were never chosen for a ~0.2 %
+positive rate. The test month is never touched.
 """
 from __future__ import annotations
 
@@ -46,8 +32,7 @@ def suggest(token: str, trial):
         return kw
 
     # BL-T5: same tree surface, but the imbalance handle is the objective's
-    # (alpha, gamma) rather than a weight multiplier, which is the comparison
-    # Section 5.3(e) needs.
+    # (alpha, gamma) rather than a weight multiplier.
     if t == "gbdt_focal":
         return dict(
             alpha=trial.suggest_float("alpha", 0.05, 0.95),
@@ -139,13 +124,11 @@ class _NullTrial:
 
 
 # ---------------------------------------------------------------------------
-# The incumbent configuration of each arm, i.e. the library defaults the
-# published Table 2 was produced with. A search that never evaluates the
-# incumbent can return something worse than it -- which is exactly what happened
-# to `mlp_focal` on the first pass (search best val 0.4601, test 0.4174, against
-# an untuned test score of 0.4722). Seeding trial 0 with these values guarantees
-# the study's best is at least as good as the incumbent ON VALIDATION, and makes
-# the selection gap measurable rather than invisible.
+# The incumbent configuration of each arm, i.e. its default setting (the
+# 'default' candidate of src/pipeline/stage2.py). A search that never evaluates
+# the incumbent can return something worse than it; seeding trial 0 with these
+# values guarantees the study's best is at least as good as the incumbent ON
+# VALIDATION.
 # ---------------------------------------------------------------------------
 INCUMBENT = {
     "mlp_focal":           dict(alpha=0.25, gamma=2.0, hidden="256,128,64",

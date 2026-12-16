@@ -1,2 +1,1 @@
-# GeoLSTM SpatioTemporal Package
-
+# FTS-NNet

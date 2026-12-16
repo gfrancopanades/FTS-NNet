@@ -1,18 +1,13 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""Optuna search over Layer-2 classifiers, with an identical budget per arm.
+"""Optuna search over the Stage-2 classifiers, with an identical budget per arm.
 
-The one property that matters more than the tuning itself: **selection never
-sees the test month**. The search splits the TRAINING window chronologically,
-fits on the earlier part and scores AUPRC on the later part, so the frozen
-selection-then-validation contract of Section 3.5.1 is preserved. The winning
-hyperparameters are then refit on the full training window, exactly as an
-untuned arm is, and only then is the test month scored -- once.
-
-Every searchable arm receives the same number of trials, which is the point:
-the previous comparison gave logistic regression a 5-value grid, gave the tree
-family a single hardcoded dict, and gave the neural family one hand-picked
-recipe, then described the result as an identical tuning budget.
+Selection never sees the test month: the search splits the TRAINING window chronologically, fits on the earlier part
+and scores AUPRC on the later part. Every searchable arm receives the same number of trials (AP7_CLF_TRIALS; 25 in
+the paper). The selected
+settings are those of Table D.3a (experiments/stage2_tuned_hyperparameters.csv); src/pipeline/stage2.py reads them as
+the 'tuned' candidate of each classifier and, in each test month, keeps the tuned or the default setting by its
+AUPRC on the last training block.
 """
 from __future__ import annotations
 

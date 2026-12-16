@@ -2,37 +2,37 @@
 # -*- coding: utf-8 -*-
 """Generate a synthetic AP-7 segment-interval dataset with the study's schema.
 
-The corridor data used in the paper (loop-detector traffic, crash affectation
-log, weather forecasts) belong to the Catalan Traffic Authority and are not
-redistributed. This module writes a *synthetic* file with exactly the same 39
-columns, types, separators and filename as the real 5-minute input, so every
-pipeline stage runs unchanged on it.
+The corridor data used in the paper (loop-detector traffic, crash-affectation log, weather forecasts) belong to the
+Catalan Traffic Authority and are not redistributed. This module writes a *synthetic* file with exactly the same 39
+columns, types, separator and file name as the assembled 5-minute input, and a synthetic static road-geometry table
+with the columns of src/data/build_static_road_geometry.py, so every pipeline stage runs unchanged on them.
 
-Nothing is sampled from the real data. Static geometry is drawn from the
-published summary statistics (Table A.2); traffic, weather and crashes come
-from simple parametric processes chosen so that the mechanisms the pipeline
-relies on are present:
+Nothing is sampled from the real data. Static geometry is drawn from summary statistics of the corridor; traffic,
+weather and crashes come from simple parametric processes chosen so that the mechanisms the pipeline relies on are
+present:
 
-* traffic follows weekday/weekend and seasonal demand profiles, congests near
-  capacity, and the congestion spreads to neighbouring kilometre posts;
-* the 1-day and 3-day weather forecasts are noisy versions of a hidden hourly
-  weather series, held constant within each hour;
-* crash onsets are rare events whose hazard rises with congestion, rain and
-  curvature. Each onset stamps an affectation queue upstream of the crash
-  (``ACCIDENT`` = 1 over the affected posts and intervals) and depresses speed
-  there, as the logged affectation does in the real record.
+* traffic follows weekday/weekend and seasonal demand profiles, congests near capacity, and the congestion spreads to
+  neighbouring kilometre posts;
+* the 1-day and 3-day weather forecasts are noisy versions of a hidden hourly weather series, held constant within
+  each hour;
+* crash onsets are rare events whose hazard rises with congestion, rain and curvature. Each onset creates an
+  affectation upstream of the crash that depresses speed there, and the affectation is logged as crash stamps
+  (``ACCIDENT`` = 1) every 15 min at each affected post, as in the real record. src/data/make_labels.py then widens
+  the stamps to the ±15-min label exactly as for the real data.
 
-Results obtained on this file say nothing about the AP-7; it exists to make the
-code executable end to end. See ``data/synthetic/README.md`` for the schema.
+Results obtained on these files say nothing about the AP-7; they exist to make the code executable end to end. See
+``data/synthetic/README.md`` for the schema.
 
 Usage (from the repository root)::
 
-    # the reference windows of the paper, on a reduced 10-post corridor
-    python -m src.data.make_synthetic_data
+    # the committed file: 10 kilometre posts over the whole record (2024-04-04 to 2025-09-30)
+    python -m src.data.make_synthetic_data --out data/synthetic/ap7_synthetic_5min.csv.gz
 
-    # the full 100-post corridor over the whole record (about 5 GB)
-    python -m src.data.make_synthetic_data --pk-min 120 --pk-max 219 \\
-        --windows 2024-04-04:2025-10-01
+    # only the geometry table of that corridor (scripts/run_demo.sh)
+    python -m src.data.make_synthetic_data --geometry-only
+
+    # the full 100-post corridor (about 5 GB)
+    python -m src.data.make_synthetic_data --pk-min 120 --pk-max 219
 """
 
 from __future__ import annotations
@@ -47,15 +47,12 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from src.paths import DATA_DIR
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "pipeline"))
+from settings import DATA_DIR, DATA_FILE, REPO  # noqa: E402
 
-# Filename every training/simulation module expects for the 5-minute input.
-DATA_FILE = ("CrashGNNLSTM_v1_vel-extinrix_int_geo_mob_wthr_5min_"
-             "fund-propag-ltd_from_20240404_to_20251001.csv")
-
-# Stage-1 training windows (June 2024, May 2025) and the held-out month
-# (June 2025) of the reference experiment. May and June 2025 are contiguous.
-DEFAULT_WINDOWS = "2024-06-01:2024-07-01,2025-05-01:2025-07-01"
+# The whole record: training from 2024-04-04, test months May to September 2025.
+DEFAULT_WINDOWS = "2024-04-04:2025-10-01"
+RAW_DIR = REPO / "dades" / "raw"      # the assembled file before make_labels.py (default output of this module)
 
 COLUMNS = [
     "dat", "via", "pk", "sen", "anyo", "mes", "dia", "diaSem", "hor", "5min",
@@ -220,13 +217,13 @@ def generate(windows, pk_min: int, pk_max: int, seed: int) -> pd.DataFrame:
             c[:, t] = 0.6 * c[:, t] + 0.4 * c[:, t - 1]
         cong[m] = c
 
-    # ---- crashes: onset hazard, then an upstream affectation queue -------
+    # ---- crashes: onset hazard, then an upstream affectation logged as stamps
     acc = np.zeros((ns, nt))
     lvl = np.zeros((ns, nt))
     dur = np.zeros((ns, nt))
     qlen = np.zeros((ns, nt))
     curv_z = ((corr["ang_curv"] - 35.6) / 13.5).values[:, None]
-    haz = 2.8e-5 * np.exp(2.2 * cong + 0.9 * rain_t[None, :] + 0.35 * curv_z)
+    haz = 5.6e-5 * np.exp(2.2 * cong + 0.9 * rain_t[None, :] + 0.35 * curv_z)
     onsets = np.argwhere(rng.random((ns, nt)) < haz)
     key = {(r.pk, r.sen): i for i, r in corr.iterrows()}
     for s, t0 in onsets:
@@ -240,10 +237,11 @@ def generate(windows, pk_min: int, pk_max: int, seed: int) -> pd.DataFrame:
             if j is None:
                 break
             t1 = min(nt, t0 + d)
-            acc[j, t0:t1] = 1.0
-            lvl[j, t0:t1] = level
-            dur[j, t0:t1] = round(d * 5 / 60.0, 2)
-            qlen[j, t0:t1] = round(length * rng.uniform(0.6, 1.0), 1)
+            st = np.arange(t0, t1, 3)                   # one stamp every 15 min while the affectation lasts
+            acc[j, st] = 1.0
+            lvl[j, st] = level
+            dur[j, st] = round(d * 5 / 60.0, 2)
+            qlen[j, st] = round(length * rng.uniform(0.6, 1.0), 1)
             cong[j, t0:t1] = np.maximum(cong[j, t0:t1], rng.uniform(0.5, 0.9))
 
     for i, r in corr.iterrows():
@@ -302,7 +300,44 @@ def generate(windows, pk_min: int, pk_max: int, seed: int) -> pd.DataFrame:
             d[c] = r[c]
         parts.append(d[COLUMNS])
     out = pd.concat(parts, ignore_index=True)
-    return out
+    return out, corr
+
+
+def geometry(corr: pd.DataFrame, seed: int) -> pd.DataFrame:
+    """Static road-geometry table of the synthetic corridor, with the columns of build_static_road_geometry.py
+    (one row per kilometre post and direction; sen 0 = dec, 1 = cre)."""
+    rng = np.random.default_rng(seed + 1)
+    pks = np.sort(corr["pk"].unique()); n = len(pks)
+    elev = 130 + np.cumsum(rng.normal(0, 8, n))
+    radius = np.clip(rng.lognormal(7.4, 0.6, n), 365, 11020)
+    curv = radius ** -1 * rng.choice([-1, 1], n)
+    speed = rng.choice([120, 120, 120, 120, 100, 80], n).astype(float)
+    junc = np.cumsum(rng.uniform(1.0, 6.0, 2 * n + 4)) + pks[0] - 7     # junction positions, from before the first post to beyond the last
+    rows = []
+    for sen_s, sen in (("dec", 0), ("cre", 1)):
+        lanes = corr.set_index(["sen", "pk"]).loc[sen_s].reindex(pks)["car"].to_numpy(float)
+        up = -1 if sen == 1 else 1                       # upstream: lower posts on cre (increasing), higher on dec
+        for i, pk in enumerate(pks):
+            ups = [i + up * k for k in range(1, 6) if 0 <= i + up * k < n]
+            iu, idn = (i + up if 0 <= i + up < n else i), (i - up if 0 <= i - up < n else i)
+            d_up = (pk - junc[junc <= pk].max()) if sen == 1 else (junc[junc >= pk].min() - pk)
+            d_dn = (junc[junc >= pk].min() - pk) if sen == 1 else (pk - junc[junc <= pk].max())
+            near = np.abs(junc - pk); md = float(min(d_up, d_dn))
+            rows.append(dict(
+                sen=sen, pk=int(pk), geo_lanes=lanes[i], geo_slope_pct=float(np.clip(rng.normal(0, 1.27), -2.94, 3.75)),
+                geo_curvature_1perm=curv[i], geo_radius_m=radius[i], geo_maxspeed_kmh=speed[i], elevation_m=elev[i],
+                up5_lanes_min=float(min([lanes[k] for k in ups] or [lanes[i]])),
+                up5_slope_mean=float(np.clip(rng.normal(0, 0.72), -1.36, 1.39)),
+                up5_curvature_max=float(max([abs(curv[k]) for k in ups] or [abs(curv[i])])),
+                dist_up_junc_km=float(d_up), dist_dn_junc_km=float(d_dn), min_junc_dist_km=md, junc_prox_inv=1.0 / max(md, 0.25),
+                n_junc_in_1km=float((near <= 0.5).sum()), n_junc_within_2km=float((near <= 2.0).sum()),
+                junc_spacing_km=float(d_up + d_dn), is_weave_zone=float(md < 0.8),
+                maxspeed_drop_up=max(0.0, speed[iu] - speed[i]), maxspeed_drop_dn=max(0.0, speed[i] - speed[idn]),
+                lane_drop_dn1=max(0.0, lanes[i] - lanes[idn]), elev_grad_up=float(elev[i] - elev[iu]), elev_grad_dn=float(elev[idn] - elev[i]),
+                lane_drop_up5=max(0.0, max([lanes[k] for k in ups] or [lanes[i]]) - lanes[i]), inv_radius=1.0 / radius[i]))
+    g = pd.DataFrame(rows)
+    g["sen"] = g["sen"].astype(np.int8); g["pk"] = g["pk"].astype(np.int16)
+    return g.astype({c: np.float32 for c in g.columns if c not in ("sen", "pk")})
 
 
 def main(argv=None) -> int:
@@ -313,14 +348,27 @@ def main(argv=None) -> int:
     ap.add_argument("--pk-max", type=int, default=159)
     ap.add_argument("--seed", type=int, default=2025)
     ap.add_argument("--out", default=None,
-                    help=f"output path (default: $AP7_DATA_DIR/{DATA_FILE}); "
+                    help=f"output path (default: dades/raw/{DATA_FILE}); "
                          "a .gz suffix writes a compressed file")
+    ap.add_argument("--geometry", default=str(DATA_DIR / "static_road_geometry.parquet"),
+                    help="where to write the synthetic static road-geometry table ('' = do not write it)")
+    ap.add_argument("--geometry-only", action="store_true", help="write the geometry table of the corridor and stop")
     a = ap.parse_args(argv)
     if not (120 <= a.pk_min <= a.pk_max <= 220):
         ap.error("kilometre posts must lie in the modelled range 120-220")
 
-    df = generate(_parse_windows(a.windows), a.pk_min, a.pk_max, a.seed)
-    out = Path(a.out) if a.out else DATA_DIR / DATA_FILE
+    if a.geometry_only:                 # the same corridor draw as generate() (first use of the seeded generator)
+        corr = _corridor(np.arange(a.pk_min, a.pk_max + 1), np.random.default_rng(a.seed))
+        Path(a.geometry).parent.mkdir(parents=True, exist_ok=True)
+        geometry(corr, a.seed).to_parquet(a.geometry, index=False)
+        print(f"wrote {a.geometry}")
+        return 0
+    df, corr = generate(_parse_windows(a.windows), a.pk_min, a.pk_max, a.seed)
+    if a.geometry:
+        Path(a.geometry).parent.mkdir(parents=True, exist_ok=True)
+        geometry(corr, a.seed).to_parquet(a.geometry, index=False)
+        print(f"wrote {a.geometry}")
+    out = Path(a.out) if a.out else RAW_DIR / DATA_FILE
     out.parent.mkdir(parents=True, exist_ok=True)
     if out.suffix == ".gz":
         # mtime=0 keeps the compressed bytes identical across regenerations
@@ -336,7 +384,7 @@ def main(argv=None) -> int:
     print(f"wrote {out}")
     print(f"  {len(df):,} segment-intervals | {df['pk'].nunique()} posts x 2 directions"
           f" | {df['dat'].min()} -> {df['dat'].max()}")
-    print(f"  crash-stamped intervals: {n_pos:,} ({100 * n_pos / len(df):.3f} %)")
+    print(f"  crash stamps: {n_pos:,} ({100 * n_pos / len(df):.3f} % of segment-intervals)")
     return 0
 
 

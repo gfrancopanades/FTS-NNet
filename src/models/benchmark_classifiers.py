@@ -1,34 +1,35 @@
-"""
-Crash-classifier benchmarks for the 2nd-article comparison (Layer 2)
-=========================================================================
+"""Stage-2 crash classifiers of the benchmark (Table 2(b)): BL-C0 to BL-C9, BL-C11 and BL-T5.
 
-Each model here replaces the proposed Phase-3 predictor-supervisor cascade. They all
-receive the IDENTICAL feature vectors u_{i,t} produced by the proposed GNN-LSTM
-(Phase 2) — the trainer reuses v51's `stage0_load_data_with_gnn` +
-`stage1_feature_prep`, so differences in precision/recall are attributable
-purely to classifier design + imbalance strategy.
+Every classifier receives the same rows and the same Stage-2 input (src/pipeline/stage2_features.py: covariates,
+the traffic history observed at least 72 h earlier and the variables derived from the Stage-1 forecast), so a
+difference in AUPRC is attributable to the classifier and its imbalance strategy. src/pipeline/stage2.py and
+stage2_views.py train and score them.
 
-Uniform interface (so one trainer and one simulation handle all six):
+Uniform interface:
     clf.fit(X_train_df, y_train_series) -> self
-    clf.predict_proba(X_df) -> np.ndarray            # P(crash), shape (N,)
+    clf.predict_proba(X_df) -> np.ndarray            # score of a crash-affected state, shape (N,)
     clf.save(output_dir, model_time)
     BenchmarkClassifier.load(output_dir, model_time) -> clf   (token-agnostic)
 
 Models:
-    BL-C0  LogRegClassifier      — L2 logistic regression, class_weight balanced.
-    BL-C1  RandomForestBench     — 200-tree RF, balanced_subsample.
-    BL-C2  XGBSmoteClassifier    — single XGBoost on a SMOTE-oversampled fold.
-    BL-C3  BalancedBaggingXGB    — M XGBoost members on balanced subsets
-                                   (= Stage-1 alone, no Supervisor).
-    BL-C4  TwoStageMLP           — Jin et al. 2023 two-stage DL cascade
-                                   (no OOF / no threshold alignment).
-    BL-C5  MLPFocal              — MLP trained end-to-end with focal loss.
+    BL-C0  LogRegClassifier      L2 logistic regression, balanced class weights
+    BL-C1  RandomForestBench     random forest, balanced_subsample
+    BL-C2  XGBSmoteClassifier    XGBoost on a SMOTE-oversampled training set
+    BL-C3  BalancedBaggingXGB    XGBoost members on balanced subsets
+    BL-C4  TwoStageMLP           two-stage MLP cascade (Jin et al., 2023), class-weighted cross-entropy
+    BL-C5  MLPFocal              MLP with focal loss (the proposed classifier)
+    BL-C6  OneStageGBDT          class-weighted XGBoost
+    BL-C7  TwoStageGBDT          two-stage XGBoost cascade
+    BL-C8  TwoStageMLPFocal      two-stage MLP cascade with focal loss
+    BL-C9  GBDTMLPSupervisor     XGBoost screener, then a focal-loss MLP on its alarms
+    BL-C11 LogRegPKEffects       logistic regression with kilometre-post effects
+    BL-T5  GBDTFocal             XGBoost with a focal-loss objective
+(BL-C12 to BL-C15: benchmark_classifiers_mlp_family.py; BL-T1 to BL-T4: benchmark_classifiers_tree_family.py.)
 
-The whole object is joblib-pickled on save (torch members are moved to CPU
-first), so load needs no architecture metadata.
+The whole object is joblib-pickled on save (torch members are moved to CPU first), so load needs no architecture
+metadata.
 
 Author: Gerard Franco
-Date:   June 2026
 """
 
 from __future__ import annotations
@@ -50,9 +51,8 @@ from sklearn.preprocessing import StandardScaler
 
 import xgboost as xgb
 
-# Seed for every fitted classifier. AP7_CLF_SEED lets the replication study
-# of Section 6.2 refit an identical configuration under a different draw;
-# unset, it is the 42 every reported run used.
+# Seed for every fitted classifier: 42 in every reported run (AP7_CLF_SEED
+# refits an identical configuration under a different draw).
 RANDOM_STATE = int(os.environ.get("AP7_CLF_SEED", "42"))
 _DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
@@ -65,10 +65,8 @@ _DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 def _mlp_kwargs(kw, X=None):
     """Translate searched hyperparameters into `_train_mlp` arguments.
 
-    The neural arms previously hardcoded hidden=(256,128,64), dropout=0.3 and
-    lr=3e-4, so a Bayesian search over those had nothing to act on. Anything not
-    supplied falls back to exactly the previous default, so an unsearched run is
-    byte-for-byte the old behaviour.
+    Anything not supplied falls back to the default hidden=(256,128,64),
+    dropout=0.3 and lr=3e-4 (the 'default' candidate of src/pipeline/stage2.py).
     """
     out = {}
     if X is not None:
@@ -184,12 +182,11 @@ def _chrono_split(n, val_frac=0.2, days=None):
     """Train/validation split for early stopping and hyperparameter selection.
 
     `days` is an array of yyyymmdd integers, one per row. When supplied, the
-    split holds out the LATEST whole days -- which is what "chronological" has
-    always meant in this codebase's docstrings and in Section 3.5.1.
+    split holds out the LATEST whole days (a chronological split).
 
     Without it the split is positional, and that was the bug this argument
     exists to fix. The assembled frame is sorted location-major
-    (`via, sen, pk, ...` -- see `ablation_study_v51_xgboost_only`), so slicing
+    (`via, sen, pk, ...`), so slicing
     the last 20 % of ROWS held out the northern 40 kilometre posts in one
     carriageway: 40 of 200 directional segments, zero segment overlap with
     training, an identical date range, and a 0.026 % crash rate against the
@@ -383,7 +380,7 @@ class XGBSmoteClassifier(_BaseBenchmarkClassifier):
 
 
 # =============================================================================
-# BL-C3 — Balanced-bagging XGBoost (Stage-1 alone, no Supervisor)
+# BL-C3 — Balanced-bagging XGBoost
 # =============================================================================
 
 class BalancedBaggingXGB(_BaseBenchmarkClassifier):
@@ -440,8 +437,8 @@ class TwoStageMLP(_BaseBenchmarkClassifier):
         self.stage1, _ = _train_mlp(Xs, yv, criterion=s1_crit,
             **_mlp_kwargs(self.kwargs, X))
 
-        # Stage 1 scores -> alarms (threshold 0.5, NOT swept — reproduces the
-        # distribution-mismatch the proposed alignment step is designed to fix).
+        # Stage 1 scores -> alarms (threshold 0.5, NOT swept, as in the
+        # original two-stage recipe).
         with torch.no_grad():
             s1p = torch.sigmoid(self.stage1(torch.as_tensor(Xs))).numpy()
         alarm = s1p >= 0.5
@@ -535,9 +532,8 @@ class OneStageGBDT(_BaseBenchmarkClassifier):
 
 # =============================================================================
 # BL-C7 — Two-stage GBDT cascade (XGB screener -> XGB refiner). Structure
-# mirrors BL-C4's two-stage recipe (fixed 0.5 gate, NOT swept) so the contrast
-# with the proposed cascade isolates the proposed stage-1 alignment + supervisor
-# choice rather than the mere presence of two stages.
+# mirrors BL-C4's two-stage recipe (fixed 0.5 gate, NOT swept), so the contrast
+# with BL-C6 isolates the presence of two stages.
 # =============================================================================
 
 class TwoStageGBDT(_BaseBenchmarkClassifier):
@@ -583,7 +579,7 @@ class TwoStageGBDT(_BaseBenchmarkClassifier):
 
 # =============================================================================
 # BL-C8 — Two-stage MLP with focal loss (BL-C4's cascade recipe, but both
-# stages trained with the focal loss that made BL-C5 the best single MLP).
+# stages trained with the focal loss of BL-C5).
 # Same fixed 0.5 gate as BL-C4/C7 so staging remains the only variable.
 # =============================================================================
 
@@ -635,12 +631,10 @@ class TwoStageMLPFocal(_BaseBenchmarkClassifier):
 
 
 # =============================================================================
-# BL-C9 — GBDT screener -> MLP+Focal false-positive supervisor. the proposed system's own
-# stage pattern with the supervisor family swapped: stage 1 = class-weighted
-# XGBoost over all rows (cheap, imbalance-robust); stage 2 = focal-loss MLP
-# on the alarm subset (small, denser, harder — where a neural boundary pays).
-# Fixed 0.5 gate as in BL-C4/C7/C8, so the delta to the proposed cascade
-# isolates the GBDT cascade's stage-1 threshold alignment + supervisor choice.
+# BL-C9 — GBDT screener -> MLP+Focal false-positive supervisor: stage 1 =
+# class-weighted XGBoost over all rows (cheap, imbalance-robust); stage 2 =
+# focal-loss MLP on the alarm subset (small, denser, harder). Fixed 0.5 gate as
+# in BL-C4/C7/C8.
 # =============================================================================
 
 class GBDTMLPSupervisor(_BaseBenchmarkClassifier):
@@ -691,7 +685,8 @@ class GBDTMLPSupervisor(_BaseBenchmarkClassifier):
 
 
 # =============================================================================
-# BL-C10 — Static historical risk (Empirical-Bayes hotspot baseline).
+# Static historical risk as a Stage-2 classifier. Not used in the paper: BL-C10 is
+# src/pipeline/hotspot.py (direction, kilometre, hour and day type, whole training period).
 # Scores each (pk, hour, weekday) cell by its EB-shrunk historical crash rate
 # computed on the TRAINING rows only — no real-time or forecast features.
 # This is the Highway-Safety-Manual hotspot-identification paradigm; the gap
@@ -775,11 +770,10 @@ class LogRegPKEffects(_BaseBenchmarkClassifier):
 # =============================================================================
 
 # =============================================================================
-# BL-T5 -- Focal-objective GBDT. Section 5.3(e) attributes the neural/tree gap
-# to the training objective: the neural arms reshape the loss for a 0.19 %
-# positive rate, the tree arms could only be told about imbalance through row
-# weights. That is testable, because focal loss is expressible as a custom
-# XGBoost objective. This arm carries the same tree family and the same search
+# BL-T5 -- Focal-objective GBDT. Tests whether a gap between neural and tree
+# classifiers comes from the training objective: the neural arms reshape the
+# loss for a ~0.2 % positive rate, the tree arms are told about imbalance only
+# through row weights. Focal loss is expressible as a custom XGBoost objective. This arm carries the same tree family and the same search
 # budget as BL-C6 but optimises focal loss instead of a weighted logistic loss,
 # and deliberately drops `scale_pos_weight` so the objective is the only
 # channel through which imbalance is handled.

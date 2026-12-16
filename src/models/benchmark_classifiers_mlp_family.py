@@ -1,33 +1,24 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""Four MLP variants designed for THIS problem, not adapted from elsewhere.
+"""Four MLP variants of BL-C5 (MLP + focal loss), each changing one assumption of a plain MLP.
 
-BL-C5 (MLP + focal loss) treats every segment-interval as an i.i.d. row of 52
-numbers. That assumption is wrong here in four specific, separable ways, and
-each model below repairs exactly one of them so the contribution of each repair
-is attributable:
+BL-C5 treats every segment-interval as an independent row of features. Each model below relaxes one of those
+assumptions, so the contribution of each change is attributable:
 
-  BL-C12  MLP-Gate   the 52 features are not one homogeneous vector. They form
-                     four semantic blocks whose usefulness is context-dependent
-                     -- Section 6 shows geometry contributes only through its
-                     interaction with deceleration, never on its own. A context
-                     network gates each block instead of letting the first
-                     linear layer discover that interaction unaided.
+  BL-C12  MLP-Gate   the features form semantic blocks (site, geometry, calendar, traffic and other) whose usefulness
+                     depends on context; a context network gates each block.
 
-  BL-C13  MLP-Ctx    crash risk is a field over the corridor, not a set of
-                     independent cells. Congestion arrives from the upstream
-                     kilometre post. Each row is given the traffic state of its
-                     spatial neighbours at the same instant.
+  BL-C13  MLP-Ctx    crash risk is a field over the corridor, not a set of independent cells: each row is given the
+                     traffic state of its spatial neighbours at the same instant.
 
-  BL-C14  MLP-Prox   the +/-15 min labelling makes a crash a RUN of positive
-                     intervals, and the run's centre is a more certain positive
-                     than its edges. Binary targets discard that; soft targets
-                     that decay from the centre keep it.
+  BL-C14  MLP-Prox   the +/-15 min labelling makes a crash a RUN of positive intervals, and the run's centre is a
+                     more certain positive than its edges: soft targets decay from the centre.
 
-  BL-C15  MLP-DevRes the novel one. See its docstring.
+  BL-C15  MLP-DevRes a baseline network of place and time of week plus a deviation network of the forecast traffic
+                     (see its docstring).
 
-All four keep BL-C5's trainer, optimiser, early stopping and focal parameters,
-so any difference is attributable to the stated change and not to tuning.
+All four keep BL-C5's trainer, optimiser, early stopping and focal parameters, so a difference is attributable to the
+stated change.
 """
 from __future__ import annotations
 
@@ -50,8 +41,7 @@ import re
 # Order matters: first pattern wins, and the specific blocks must be tested
 # before the general ones. `curv_x_delta_speed` contains "speed" and would fall
 # into traffic; `pk_crash_rate_mob` contains "mob" and would fall into calendar.
-# Both are the exact features Section 6 singles out, so mis-binning them would
-# defeat the purpose of blocking at all.
+# Mis-binning them would defeat the purpose of blocking.
 _BLOCK_PATTERNS = {
     "site":     r"crash_rate",
     "geometry": r"curv|pend|slope|geom",
@@ -406,11 +396,9 @@ class _DeviationResidualNet(nn.Module):
     `d` sees only the forecast traffic and the quantities engineered from it,
     and can only push risk away from that baseline.
 
-    The separation is the point. It states in the architecture what Section 6
-    finds empirically -- that crash risk is carried by *departure from local
-    normality*, not by where crashes are common -- and it stops the network
-    spending capacity re-deriving a hotspot map, which Table 2 shows scores at
-    chance on its own.
+    The separation states in the architecture the hypothesis that crash risk is
+    carried by *departure from local normality*, not only by where crashes are
+    common, and it stops the network spending capacity re-deriving a hotspot map.
     """
 
     def __init__(self, ctx_idx, dyn_idx, n_pk=256, emb=16, hidden=(256, 128, 64),

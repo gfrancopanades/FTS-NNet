@@ -5,7 +5,7 @@ Paths are relative to the working directory, so run
 """
 import os
 
-data_version = 'preMARIA_v2_geo-cal-vel-int-ret_v1'   # prefix of the assembled CSV
+data_version = 'CrashGNNLSTM_v1'   # prefix of the assembled CSV (the file every pipeline stage reads)
 model_version = 'from-gen23-to-dec24'
 
 folder_path = os.getcwd()

@@ -12,7 +12,8 @@ from torch_geometric.nn import GCNConv, GATConv
 
 class SpatioTemporalGNN_LSTM_V5(pl.LightningModule):
     """
-    SpatioTemporal GNN-LSTM V5 - Improved highway traffic prediction model.
+    SpatioTemporal GNN-LSTM V5: the BL-F7 GNN-LSTM benchmark forecaster of Table 2(a)
+    (src/pipeline/stage1_networks.py builds it with the 16 Stage-1 outputs).
     
     Changes from V1 (SpatioTemporalGNN_LSTM):
     - Removed final ReLU output activation (was clipping gradients for low-value predictions)

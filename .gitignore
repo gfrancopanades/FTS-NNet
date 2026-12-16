@@ -219,12 +219,17 @@ __marimo__/
 
 # --- FTS-NNet -------------------------------------------------------------
 # Input data (the real corridor data are not redistributed; the synthetic
-# file is unpacked here by scripts/run_demo.sh)
+# file is unpacked here by scripts/run_demo.sh; the pre-processing writes the
+# assembled input to data/processed/)
 dades/
-# Model artefacts, simulations and harvests: everything under experiments/
-# except the run registry and the job maps that document the reported runs
+data/processed/
+# Everything under experiments/ except the selected Stage-1 configuration and
+# the tuned Stage-2 settings (Appendix D)
 experiments/*
-!experiments/registry_final.json
+!experiments/gnn_gru_t18.json
+!experiments/stage2_tuned_hyperparameters.csv
+# Run outputs (AP7_RUN_ROOT)
+runs/
 # SLURM logs and regenerated outputs
 log_output/
 log_error/
