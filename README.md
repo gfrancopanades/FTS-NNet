@@ -118,7 +118,7 @@ prefixes such as `srun --gres=gpu:1`). The steps, all in `src/pipeline/` unless 
 | proposed Stage 1: forecast | `stage1_search.py --fit gnn_gru_t18 --test-ym M` (variants `_nolag`, `_2m`, `_lstm`; second fit `gnn_gru_t18_s3`) | `stage1/<name>/fold_M/s1_all.parquet` |
 | frozen model (Table B.2) | the cache, `stage1_search.py --fit gnn_gru_t18` and Stage 2 (`mlp_focal`) with `--test-ym 20250509`: trained before 1 May 2025, scored on May-September | `fold_20250509` |
 | benchmark forecasters | `stage1_train.py --pilot --arch A --test-ym 202505` for `geolstm`, `gnn_lstm`, `dcrnn`, `stgcn`, `graphwavenet`, `astgcn` (four settings each; `geolstm_nolag` uses the GeoLSTM pilot), then `stage1_train.py --arch A --test-ym M` for these, `geolstm_nolag` and `gnn_gru` (setting before the search, rerun); `stage1.py --arch historical_average --test-ym M`; `gnn_gru.py --test-ym M` (setting before the search) | `stage1/A/fold_M`, `base_runs/gnn_gru/fold_M` |
-| Stage 2 on each forecast | `stage2.py --prep --s1 S --test-ym M`, `stage2.py --clf mlp_focal --s1 S --test-ym M` | `stage2/S/mlp_focal/fold_M` |
+| Stage 2 on each forecast | `stage2.py --prep --s1 S --test-ym M`, `stage2.py --clf mlp_focal --s1 S --test-ym M`; for `gnn_gru_t18_2m`, `stage2_views.py --s1 gnn_gru_t18_2m --clf mlp_focal --scratch DIR --test-ym M` (both stages on the two months) | `stage2/S/mlp_focal/fold_M` |
 | classifier swap | `stage2.py --clf C --test-ym M`; `stage2_views.py --clf C --test-ym M` (BL-C11, C13-C16, T2-T4) | `stage2/gnn_gru_t18/C/fold_M` |
 | arms without Stage 1 | `stage2_views.py --view direct_hist\|direct_nohist --clf mlp_focal gbdt_one_stage --test-ym M` | BL-E7-E10 |
 | real-time references, lead time | `stage2_views.py --view observed\|union\|lag0\|lag1\|…\|lag72 --clf mlp_focal --scratch DIR --test-ym M` | BL-E11, Table B.4 |
@@ -127,9 +127,10 @@ prefixes such as `srun --gres=gpu:1`). The steps, all in `src/pipeline/` unless 
 | checks on the second fit | `stage2.py --prep/--clf mlp_focal --s1 gnn_gru_t18_s3`; `stage2_views.py --view rawlabel --s1 gnn_gru_t18_s3 --clf mlp_focal --scratch DIR`; `src/analysis/loss_ablation.py`, `src/analysis/pastonly_crash_rates.py` | Tables S5b, S11, S12 |
 | tables and figures | see below | `reports/` |
 
-Tables S5b, S11 and S12 and BL-E13 refit the classifier, so they need the Stage-1 forecast of the training rows. They
-read a second fit of the proposed forecaster (same configuration, seed 3, `settings.REFIT`), and each is compared with
-that fit's own MLP + focal result (five-month AUPRC 0.0131, against 0.0140 for the reported fit).
+Tables S5b, S11 and S12 and BL-E13 refit the classifier, so they need the Stage-1 forecast of the training rows. The
+paper ran them on a second fit of the proposed forecaster (same configuration, seed 3, `settings.REFIT`), because the
+training-row forecasts of the reported fit were not kept after its runs; each is compared with that fit's own MLP + focal
+result. This code keeps them for every fit, so the checks can also be run on the reported fit.
 
 ### Scripts behind each table and figure
 
@@ -156,7 +157,7 @@ to `reports/figures/`.
 | (a) Stage-1 forecaster swap, Stage 2 fixed (MLP + focal) | GNN-GRU (proposed), BL-F0 Historical Average, BL-F1 GeoLSTM, BL-F2 DCRNN, BL-F3 STGCN, BL-F4 Graph WaveNet, BL-F5 ASTGCN, BL-F7 GNN-LSTM, BL-F8 GeoLSTM without past traffic, GNN-GRU variants (LSTM cell, no past traffic, setting before the search) | `stage1*.py`, `src/models/benchmark_forecasters.py` |
 | (b) Stage-2 classifier swap, Stage 1 fixed (GNN-GRU) | BL-C0 to BL-C9, BL-C11 to BL-C16, BL-T1 to BL-T5; BL-C10 EB hotspot | `stage2.py`, `stage2_views.py`, `hotspot.py`, `src/models/benchmark_classifiers*.py` |
 | (c) No decomposition, 72-hour-admissible inputs only | BL-E7, BL-E8 (covariates + traffic ≥ 72 h), BL-E9, BL-E10 (covariates only), BL-E4, BL-E5, BL-E6, BL-E12 (end-to-end LSTM / Transformer) | `stage2_views.py`, `end2end.py`, `src/models/benchmark_end2end.py` |
-| (d) Complete systems; real-time references | proposed, BL-E13 (GNN-GRU forecast → Transformer), BL-E11 (MLP + focal on observed traffic), BL-E0, BL-E1, BL-E3 (end-to-end on observed traffic) | `stage2_views.py`, `end2end.py` |
+| (d) Complete systems; real-time references | proposed, BL-E13 (GNN-GRU forecast → Transformer), BL-E11 (MLP + focal on measured traffic of the target interval), BL-E0, BL-E1, BL-E3 (end-to-end on measured traffic up to 5 min before the target) | `stage2_views.py`, `end2end.py` |
 
 Every arm reads the same rows, the same five chronological blocks and the same negative-sampling rate. The Stage-2
 classifiers choose, per month on the last training block, between the setting of Table D.3a (an Optuna search of 25

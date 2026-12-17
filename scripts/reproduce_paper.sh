@@ -55,9 +55,11 @@ if want stage2; then
     cpu stage2.py --prep --s1 gnn_gru_t18 --test-ym "$FROZEN"; cpu stage2.py --clf mlp_focal --s1 gnn_gru_t18 --test-ym "$FROZEN"
     for M in $MONTHS; do
         for S in gnn_gru_t18 geolstm geolstm_nolag gnn_lstm dcrnn stgcn graphwavenet astgcn historical_average \
-                 gnn_gru_t18_lstm gnn_gru_t18_nolag gnn_gru_t18_2m gnn_gru_saved gnn_gru "$REFIT"; do
+                 gnn_gru_t18_lstm gnn_gru_t18_nolag gnn_gru_saved gnn_gru "$REFIT"; do
             cpu stage2.py --prep --s1 "$S" --test-ym "$M"; cpu stage2.py --clf mlp_focal --s1 "$S" --test-ym "$M"
         done
+        # two training months (Table 3): the forecast's own block ids restrict Stage 2 to the same two months
+        cpu stage2_views.py --s1 gnn_gru_t18_2m --clf mlp_focal --scratch "$SCRATCH" --test-ym "$M"
         # classifier swap on the proposed forecast (Table 2(b))
         for C in logreg random_forest xgb_smote balanced_bagging_xgb two_stage_mlp gbdt_one_stage gbdt_two_stage \
                  mlp_focal_two_stage gbdt_mlp_supervisor mlp_gated gbdt_prox gbdt_focal; do

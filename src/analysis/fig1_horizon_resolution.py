@@ -7,7 +7,7 @@ prediction is issued, and how large the thing being predicted about is. The
 vertical axis multiplies cell area by cell duration, so one number captures both
 spatial and temporal granularity and "lower is finer".
 
-The shaded band marks a multi-day horizon at operational granularity, where this work sits.
+The shaded band marks a multi-day horizon with fine spatiotemporal cells, where this work sits.
 
     Band bounds are declared, not drawn by eye. The horizontal span runs from
     half a day to one week: the window over which patrol rosters, ambulance
@@ -24,9 +24,8 @@ The shaded band marks a multi-day horizon at operational granularity, where this
     three times coarser and ten times further out. Neither combination is the
     one an agency needs.
 
-Marker convention (as the legend states): filled markers have cell size and
-horizon stated in the source; open markers have a cell size derived from the
-source's description.
+Marker convention (as the legend states): every literature cell size is derived from the
+source's description, so all literature markers are open; the only filled marker is this work.
 """
 from __future__ import annotations
 import os
@@ -120,14 +119,14 @@ OFFSETS = {
 def main() -> int:
     fig, ax = plt.subplots(figsize=(9.0, 6.2))
 
-    # --- multi-day horizon at operational granularity ---------------------------------
+    # --- multi-day horizon, fine spatiotemporal cells ---------------------------------
     ax.add_patch(Rectangle((BAND_X[0], BAND_Y_MIN),
                            BAND_X[1] - BAND_X[0], BAND_Y_MAX - BAND_Y_MIN,
                            facecolor=PALETTE["aqua"], alpha=0.09,
                            edgecolor=PALETTE["aqua"], linewidth=1.0,
                            linestyle=(0, (5, 3)), zorder=0))
     ax.text(BAND_X[0] * 1.10, BAND_Y_MAX * 0.62,
-            "multi-day horizon at\noperational granularity",
+            "multi-day horizon,\nfine spatiotemporal cells",
             fontsize=9.5, color=PALETTE["aqua"], style="italic",
             va="center", ha="left", zorder=1, linespacing=1.4)
 
@@ -174,7 +173,7 @@ def main() -> int:
                         "3 days", "1 week", "4 weeks"])
 
     # Every legend symbol is drawn exactly as it appears in the plot:
-    # the literature markers open, this work filled, EB screening as its band.
+    # the literature markers open, this work filled, EB screening as its band; no unused category.
     from matplotlib.patches import Patch
     handles = [Line2D([], [], marker=STYLE[c]["marker"], linestyle="none",
                       markerfacecolor=STYLE[c]["color"] if c == "ours" else "white",
@@ -186,9 +185,6 @@ def main() -> int:
     handles.append(Line2D([], [], marker="o", linestyle="none", markerfacecolor="white",
                           markeredgecolor=PALETTE["muted"], markeredgewidth=2.4, markersize=11,
                           label="open marker: cell size derived from the source's description"))
-    handles.append(Line2D([], [], marker="o", linestyle="none", markerfacecolor=PALETTE["muted"],
-                          markeredgecolor=PALETTE["muted"], markersize=11,
-                          label="filled marker: cell size and horizon stated"))
     ax.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.5, -0.13),
               ncol=2, fontsize=9.0, handletextpad=0.6, columnspacing=1.6)
 

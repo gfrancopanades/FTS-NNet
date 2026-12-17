@@ -98,7 +98,7 @@ def compare(B, keys, ref, ms):
     r = dict(zip(keys, Parallel(NCPU, backend="threading")(delayed(one)(k) for k in keys))); P = np.mean([y[i].mean() for i, _ in month]); n_inc = len(set(unit[y == 1])); out = {}
     for k, (ap, auc, bs, hit, pr) in r.items():
         o = dict(auprc=ap, lo=np.quantile(bs[:, 0], .025), hi=np.quantile(bs[:, 0], .975), auroc=auc, lift=ap / P, incidents=len(hit), n_incidents=n_inc, precision10=pr)
-        if k != ref:
+        if k != ref and not np.array_equal(bs, r[ref][2]):   # an arm that is the reference itself is not compared with it
             d, e = r[ref][2][:, 0] - bs[:, 0], r[ref][2][:, 1] - bs[:, 1]
             g, l = len(r[ref][3] - hit), len(hit - r[ref][3])
             o.update(diff=r[ref][0] - ap, diff_lo=np.quantile(d, .025), diff_hi=np.quantile(d, .975), p_worse=(1 + (d <= 0).sum()) / (NB + 1), p_better=(1 + (d >= 0).sum()) / (NB + 1),
@@ -130,12 +130,12 @@ def table2(B):
          ("E4", "BL-E4 LSTM e2e, covariates only"), ("E5", "BL-E5 Transformer e2e, covariates only"), ("E6", "BL-E6 LSTM e2e, past traffic ($\\geq$72 h)"),
          ("E12", "BL-E12 Transformer e2e, past traffic ($\\geq$72 h)")]
     d = [(ref, "GNN-GRU + MLP + Focal (proposed)"), ("E13", "BL-E13 GNN-GRU forecast + Transformer (second fit of the forecaster)"),
-         ("E11", "BL-E11 MLP-Focal on observed traffic (real-time ref.)"), ("E0", "BL-E0 Transformer e2e (observed traffic, real-time ref.)"),
-         ("E1", "BL-E1 MSGNN e2e (observed traffic, real-time ref.)"), ("E3", "BL-E3 LSTM e2e (observed traffic, real-time ref.)")]
+         ("E11", "BL-E11 MLP-Focal on measured traffic (real-time ref.)"), ("E0", "BL-E0 Transformer e2e (measured traffic, real-time ref.)"),
+         ("E1", "BL-E1 MSGNN e2e (measured traffic, real-time ref.)"), ("E3", "BL-E3 LSTM e2e (measured traffic, real-time ref.)")]
     keys = [k for p in (a, b, c, d) for k, _ in p]
     j, f = compare(B, keys, ref, [202506]), compare(B, keys, ref, YMS); rows, body = [], []
     for t, p in (("(a) Stage-1 forecaster swap (Stage-2 fixed)", a), ("(b) Stage-2 classifier swap (Stage-1 fixed)", b), ("(c) No decomposition (72-hour-admissible inputs only)", c),
-                 ("(d) Complete systems; observed-traffic rows are real-time references", d)):
+                 ("(d) Complete systems; measured-traffic rows are real-time references", d)):
         body += ([] if not body else ["\\midrule"]) + [f"\\multicolumn{{7}}{{l}}{{\\itshape {t}}} \\\\", "\\midrule"]
         for k, n in sorted(p, key=lambda q: -(f.get(q[0]) or j.get(q[0]) or {"auprc": -1})["auprc"]):
             x, z = j.get(k), f.get(k); rows.append(dict(panel=t[:3], arm=k, label=n, **{f"june_{q}": v for q, v in (x or {}).items()}, **{f"five_{q}": v for q, v in (z or {}).items()}))
@@ -204,7 +204,7 @@ def max_f1_point(B, ms=(202506,)):
 def small_tables(B):
     rows = []                                                      # Table 3: monthly retraining and training-data quantity
     for a, n in ((REF, "proposed run"), (f"stage1>mlp:{PROP}_2m", "two training months"),
-                 ("stage1>mlp:gnn_gru_saved", "setting before the search"), ("stage1>mlp:gnn_gru", "setting before the search, rerun")):
+                 ("stage1>mlp:gnn_gru_saved", "setting before the search")):
         for m in [*YMS, "all"]:
             ms = YMS if m == "all" else [m]
             if B.have(a, ms):

@@ -3,7 +3,7 @@
 
 For the proposed system retrained each month (stage2/gnn_gru_t18/mlp_focal/fold_<ym>) and for the frozen model trained once
 before May 2025 (fold_20250509, scored on May-September), at 1 %, 5 % and 10 % coverage:
-  rule "day"    flag the top X % of each day's segment-intervals (applicable to each issued map: strictly causal)
+  rule "day"    flag the top X % of each day's segment-intervals (each day ranked on its own scores)
   rule "month"  flag the top X % of the month's segment-intervals (the ranking used in Table B.3)
 and a fixed-threshold rule (the threshold at the June max-F1 point, kept for every month; Table B.2).
 Interval precision and recall, km·h flagged per day, incidents detected, alarm episodes per day (maximal runs of flagged 5-min

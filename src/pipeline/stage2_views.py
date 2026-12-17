@@ -3,7 +3,8 @@
 
 Same rows, blocks, candidate selection and scoring as stage2.py. Adds
   - the classifiers not run there: BL-C11, C13, C14, C15, C16, T1 (rerun), T2, T3, T4;
-  - other Stage-1 forecasts (--s1 NAME reads stage1/NAME/fold_M/s1_all.parquet);
+  - other Stage-1 forecasts (--s1 NAME reads stage1/NAME/fold_M/s1_all.parquet; for *_2m its block ids, so Stage 2 is
+    also trained on the two months only);
   - the arms without Stage 1 (--view):
       direct_hist    covariates + the >=72-h traffic history, no forecast          (BL-E7, BL-E8)
       direct_nohist  covariates only                                              (BL-E10, BL-E9)
